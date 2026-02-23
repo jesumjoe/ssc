@@ -12,6 +12,9 @@ import {
   AlertTriangle,
   Send,
   UserPlus,
+  Users,
+  Mail,
+  Phone,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -49,6 +52,7 @@ const ConcernDetail = () => {
   const [assignedAdmins, setAssignedAdmins] = useState<AssignedAdmin[]>([]);
   const [allAdmins, setAllAdmins] = useState<AdminUser[]>([]);
   const [selectedAdminId, setSelectedAdminId] = useState("");
+  const [partnershipHistory, setPartnershipHistory] = useState<any>(null);
 
   const [sscReview, setSSCReview] = useState({
     validity: "",
@@ -67,6 +71,7 @@ const ConcernDetail = () => {
         // 1. Get current user session
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) {
+          setIsLoading(false);
           navigate("/admin");
           return;
         }
@@ -116,12 +121,12 @@ const ConcernDetail = () => {
           .eq("concern_id", concernData.id);
 
         if (assignmentError) throw assignmentError;
-        const formattedAssigned = assignmentData.map((a: any) => ({
-          id: a.admin_users.id,
-          full_name: a.admin_users.full_name,
-          role: a.admin_users.role,
-          email: a.admin_users.email,
-        }));
+        const formattedAssigned = assignmentData?.map((a: any) => ({
+          id: a.admin_users?.id,
+          full_name: a.admin_users?.full_name || 'Unknown',
+          role: a.admin_users?.role || 'unknown',
+          email: a.admin_users?.email || '',
+        })).filter(a => a.id) || [];
         setAssignedAdmins(formattedAssigned);
 
         // 4. Fetch All Admins (for assignment dropdown)
@@ -130,7 +135,21 @@ const ConcernDetail = () => {
           .select("*");
 
         if (adminError) throw adminError;
-        setAllAdmins(adminData);
+        setAllAdmins(adminData || []);
+
+        // 5. Fetch Partnership History if 2 SSCs assigned
+        const sscs = formattedAssigned.filter(a => a.role === 'ssc');
+        if (sscs.length === 2) {
+          const s1 = sscs[0].id;
+          const s2 = sscs[1].id;
+          const { data: histData } = await supabase
+            .from('partnership_history')
+            .select('*')
+            .eq('ssc1_id', s1 < s2 ? s1 : s2)
+            .eq('ssc2_id', s1 < s2 ? s2 : s1)
+            .single();
+          setPartnershipHistory(histData);
+        }
 
       } catch (error: any) {
         console.error("Error fetching concern details:", error);
@@ -145,7 +164,7 @@ const ConcernDetail = () => {
     };
 
     fetchData();
-  }, [id]);
+  }, [id, navigate]); // Stability: navigate is stable, id comes from params. Remove toast dependency if possible.
 
   const handleAssignAdmin = async () => {
     if (!selectedAdminId) return;
@@ -593,10 +612,51 @@ const ConcernDetail = () => {
               </div>
             )}
 
+            {/* Partnership History Context */}
+            {assignedAdmins.filter(a => a.role === 'ssc').length === 2 && (
+              <div className="bg-card rounded-lg border p-5 card-elevated border-primary/20 bg-primary/5">
+                <h3 className="font-semibold mb-4 flex items-center gap-2 text-primary">
+                  <Users className="h-4 w-4" />
+                  Partnership Context
+                </h3>
+                {partnershipHistory ? (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="bg-background rounded-lg p-2 border">
+                        <p className="text-[10px] text-muted-foreground uppercase font-bold">Total Done</p>
+                        <p className="text-sm font-bold">{partnershipHistory.total_concerns_handled}</p>
+                      </div>
+                      <div className="bg-background rounded-lg p-2 border">
+                        <p className="text-[10px] text-muted-foreground uppercase font-bold">Avg Rating</p>
+                        <p className="text-sm font-bold text-success">{partnershipHistory.avg_student_rating} ⭐</p>
+                      </div>
+                      <div className="bg-background rounded-lg p-2 border">
+                        <p className="text-[10px] text-muted-foreground uppercase font-bold">Speed (Avg)</p>
+                        <p className="text-sm font-bold">{Math.round(partnershipHistory.avg_resolution_time_hours)}h</p>
+                      </div>
+                      <div className="bg-background rounded-lg p-2 border">
+                        <p className="text-[10px] text-muted-foreground uppercase font-bold">Last Pair</p>
+                        <p className="text-sm font-bold">{new Date(partnershipHistory.last_partnered_at).toLocaleDateString()}</p>
+                      </div>
+                    </div>
+                    <div className="text-[10px] text-muted-foreground italic px-1">
+                      This duo is your current "Dream Team" for High Priority concerns.
+                    </div>
+                  </div>
+                ) : (
+                  <div className="bg-muted p-4 rounded-lg text-center">
+                    <Users className="h-6 w-6 text-muted-foreground mx-auto mb-2 opacity-30" />
+                    <p className="text-xs text-muted-foreground">First time working together</p>
+                    <p className="text-[10px] text-primary mt-1 font-bold">NEW PAIRING BONUS APPLIED</p>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Assignments Management */}
             {(role === "ssc" || role === "usc") && (
               <div className="bg-card rounded-lg border p-5 card-elevated">
-                <h3 className="font-semibold mb-4 flex items-center gap-2">
+                <h3 className="font-semibold mb-4 flex items-center gap-2 text-foreground">
                   <Users className="h-4 w-4" />
                   Management
                 </h3>
@@ -610,7 +670,7 @@ const ConcernDetail = () => {
                     <div className="flex gap-2">
                       <select
                         id="assign-admin"
-                        className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex h-9 w-full rounded-md border border-input bg-background/50 px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                         value={selectedAdminId}
                         onChange={(e) => setSelectedAdminId(e.target.value)}
                       >
@@ -639,22 +699,29 @@ const ConcernDetail = () => {
                     <p className="text-xs text-muted-foreground uppercase tracking-wide mb-3">
                       Assigned Representatives
                     </p>
-                    <div className="space-y-3">
+                    <div className="space-y-2">
                       {assignedAdmins.length > 0 ? (
                         assignedAdmins.map((rep) => (
-                          <div key={rep.id} className="flex items-center gap-2">
-                            <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
-                              <span className="text-xs font-medium text-primary">
-                                {rep.full_name
-                                  .split(" ")
-                                  .map((n) => n[0])
-                                  .join("")
-                                  .toUpperCase()}
-                              </span>
+                          <div key={rep.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-card border shadow-sm">
+                            <div className="flex items-center gap-2">
+                              <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
+                                <span className="text-xs font-bold text-primary">
+                                  {rep.full_name
+                                    .split(" ")
+                                    .map((n) => n[0])
+                                    .join("")
+                                    .toUpperCase()}
+                                </span>
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <p className="text-xs font-bold truncate">{rep.full_name}</p>
+                                <p className="text-[9px] text-muted-foreground uppercase">{rep.role}</p>
+                              </div>
                             </div>
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm font-medium truncate">{rep.full_name}</p>
-                              <p className="text-xs text-muted-foreground uppercase italic">{rep.role}</p>
+                            <div className="flex gap-2">
+                              <a href={`mailto:${rep.email}`} className="p-1 hover:text-primary transition-colors">
+                                <Mail className="h-3.5 w-3.5" />
+                              </a>
                             </div>
                           </div>
                         ))

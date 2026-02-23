@@ -75,6 +75,25 @@ const AdminLogin = () => {
         // 3. Auto-link the ID if it doesn't match the current Auth ID
         if (adminProfile.id !== currentAuthId) {
           console.log("[Login] Linking Auth ID to admin record...");
+
+          // Check if another record already has this ID
+          const { data: existingRecord } = await supabase
+            .from("admin_users")
+            .select("*")
+            .eq("id", currentAuthId)
+            .maybeSingle();
+
+          if (existingRecord) {
+            console.warn("[Login] Duplicate ID found in another record:", existingRecord.email);
+            toast({
+              title: "Account Conflict",
+              description: "This authentication is already linked to another email. Please contact support.",
+              variant: "destructive",
+            });
+            setIsLoading(false);
+            return;
+          }
+
           const { error: updateError } = await supabase
             .from("admin_users")
             .update({ id: currentAuthId })
@@ -82,7 +101,15 @@ const AdminLogin = () => {
 
           if (updateError) {
             console.error("[Login] Failed to link ID:", updateError);
-            // We don't throw here, just log it. They might still get access if RLS allows.
+            if (updateError.message.includes("unique constraint")) {
+              toast({
+                title: "Login Error",
+                description: "This account is already linked. Please try logging in again.",
+                variant: "destructive",
+              });
+              setIsLoading(false);
+              return;
+            }
           }
         }
 

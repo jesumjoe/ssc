@@ -3,7 +3,7 @@
 DO $$
 DECLARE
     v_user_id UUID;
-    v_email TEXT := 'YOUR_EMAIL@HERE.com'; -- <--- REPLACE THIS WITH YOUR EMAIL
+    v_email TEXT := 'joe.francis@ssc.cu'; -- <--- REPLACE THIS WITH YOUR EMAIL
 BEGIN
     SELECT id INTO v_user_id FROM auth.users WHERE email = v_email;
     
